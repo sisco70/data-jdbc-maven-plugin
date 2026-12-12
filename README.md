@@ -5,7 +5,7 @@
 [![Maven](https://img.shields.io/badge/Maven-3.9%2B-C71A36?logo=apachemaven&logoColor=white)](https://maven.apache.org/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 
-A Maven plugin that reverse-engineers database schemas (tables and views) into immutable Java `record` classes ready for **Spring Data JDBC**.
+A Maven plugin that reverse-engineers database schemas (tables and views) into immutable Java `record` classes ready for **[Spring Data JDBC](https://spring.io/projects/spring-data-jdbc)**.
 
 - **Zero boilerplate**: generates `@Table`, `@Id`, `@Column`, nested composite primary key records (`<Table>Id`), Javadoc, Jakarta Validation (`@NotNull`, `@Size`), and OpenAPI `@Schema` annotations directly from JDBC metadata.
 - **Database-aware type mapping**: dedicated SQL-to-Java mappers for PostgreSQL, MySQL, MariaDB, Oracle, SQL Server, and a generic JDBC fallback.
