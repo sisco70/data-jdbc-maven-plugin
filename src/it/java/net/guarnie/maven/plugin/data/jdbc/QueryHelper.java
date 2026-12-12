@@ -1,6 +1,5 @@
 package net.guarnie.maven.plugin.data.jdbc;
 
-import org.checkerframework.checker.tainting.qual.Untainted;
 import org.junit.jupiter.api.Assertions;
 import org.springframework.core.convert.support.DefaultConversionService;
 import org.springframework.jdbc.core.DataClassRowMapper;
@@ -14,6 +13,8 @@ import java.lang.reflect.Method;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 
 public class QueryHelper {
@@ -64,6 +65,27 @@ public class QueryHelper {
             });
         } catch (ClassNotFoundException | NoSuchMethodException ignored) {}
 
+        try {
+            Class<?> dtoClass = Class.forName("microsoft.sql.DateTimeOffset");
+            Method getOffsetDateTime = dtoClass.getMethod("getOffsetDateTime");
+
+            conversionService.addConverter(dtoClass, OffsetDateTime.class, source -> {
+                try {
+                    return (OffsetDateTime) getOffsetDateTime.invoke(source);
+                } catch (Exception e) {
+                    throw new IllegalArgumentException("Failed to convert DateTimeOffset to OffsetDateTime", e);
+                }
+            });
+            conversionService.addConverter(dtoClass, Instant.class, source -> {
+                try {
+                    OffsetDateTime odt = (OffsetDateTime) getOffsetDateTime.invoke(source);
+                    return odt != null ? odt.toInstant() : null;
+                } catch (Exception e) {
+                    throw new IllegalArgumentException("Failed to convert DateTimeOffset to Instant", e);
+                }
+            });
+        } catch (ClassNotFoundException | NoSuchMethodException ignored) {}
+
         return conversionService;
     }
 
@@ -72,7 +94,7 @@ public class QueryHelper {
             Path outputDir,
             String packageName,
             String className,
-            @Untainted String sql,
+            String sql,
             List<Object> params,
             TableTestExecutor testExecutor
     ) throws Exception {

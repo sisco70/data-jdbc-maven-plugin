@@ -30,8 +30,8 @@ import {{this}};
 {{#if hasCustomTableMapping~}}
     @Table("{{dbTableName}}")
 {{/if~}}
-{{#if remarksAvailable~}}
-    @Schema(description = "{{dbTableComment}}")
+{{#if (and remarksAvailable dbTableComment)~}}
+    @Schema(description = "{{{dbTableSchemaComment}}}")
 {{/if~}}
 public record {{className}}(
 {{~#if pkColumns}}
@@ -42,7 +42,7 @@ public record {{className}}(
     {{/each~}}
     {{#if (and validationAvailable stringSize)}}@Size(min = 1, max = {{stringSize}}, message = "{{javaName}} must be between 1 and {{stringSize}} characters")
     {{/if~}}
-    {{#if dbColComment}}@Schema(description = "{{{dbColComment}}}")
+    {{#if (and remarksAvailable dbColComment)}}@Schema(description = "{{{dbColComment}}}")
     {{/if~}}
     @Id {{#if hasCustomMapping}}@Column("{{dbName}}") {{/if}}{{{type}}} {{javaName}}{{/each}}{{/if~}}
     {{#if columns}},
@@ -55,7 +55,7 @@ public record {{className}}(
     {{/each~}}
     {{#if (and validationAvailable stringSize)}}@Size(min = 1, max = {{stringSize}}, message = "{{javaName}} must be between 1 and {{stringSize}} characters")
     {{/if~}}
-    {{#if dbColComment}}@Schema(description = "{{{dbColComment}}}")
+    {{#if (and remarksAvailable dbColComment)}}@Schema(description = "{{{dbColComment}}}")
     {{/if~}}
     {{#if hasCustomMapping}}@Column("{{dbName}}") {{/if}}{{{type}}} {{javaName}}{{#unless @last}},
     {{/unless~}}
@@ -70,7 +70,7 @@ public record {{className}}(
         {{/each~}}
         {{#if (and validationAvailable stringSize)}}@Size(min = 1, max = {{stringSize}}, message = "{{javaName}} must be between 1 and {{stringSize}} characters")
         {{/if~}}
-        {{#if dbColComment}}@Schema(description = "{{{dbColComment}}}")
+        {{#if (and remarksAvailable dbColComment)}}@Schema(description = "{{{dbColComment}}}")
         {{/if~}}
         {{#if hasCustomMapping}}@Column("{{dbName}}") {{/if}}{{{type}}} {{javaName}}{{#unless @last}},
         {{/unless~}}

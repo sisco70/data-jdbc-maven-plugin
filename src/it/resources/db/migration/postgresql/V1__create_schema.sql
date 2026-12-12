@@ -90,3 +90,11 @@ CREATE TABLE table_to_be_ignored
 
 COMMENT ON TABLE table_to_be_ignored IS 'Auxiliary table intended to be excluded from automated processing or generation.';
 COMMENT ON COLUMN table_to_be_ignored.id IS 'Internal identifier for skipped or ignored records.';
+
+
+CREATE VIEW table_one_view AS
+SELECT id, type, flag
+FROM table_one
+WHERE flag = true;
+
+COMMENT ON VIEW table_one_view IS 'Active entries from table_one.';

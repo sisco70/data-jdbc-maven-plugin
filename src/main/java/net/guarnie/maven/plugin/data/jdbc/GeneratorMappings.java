@@ -80,7 +80,9 @@ public class GeneratorMappings {
      * Sets the filter configuration.
      * @param filters FiltersConfig instance
      */
-    public void setFilters(FiltersConfig filters) { this.filters = filters; }
+    public void setFilters(FiltersConfig filters) {
+        this.filters = filters != null ? filters : new FiltersConfig();
+    }
 
     /**
      * Retrieves the table configuration mappings.
@@ -101,8 +103,8 @@ public class GeneratorMappings {
      * @param t a map where the keys are table names and the values are {@link TableConfig} objects
      */
     public void setTables(Map<String, TableConfig> t) {
-        this.tables = t;
-        if (t != null) t.forEach(TableConfig::update);
+        this.tables = t != null ? t : new HashMap<>();
+        this.tables.forEach(TableConfig::update);
     }
 
 
@@ -143,8 +145,8 @@ public class GeneratorMappings {
     }
 
     /**
-     * Finds the registry classes referenced by a Java expression (a column type or an annotation, such as
-     * {@code CodCarro} or {@code @References(Sede.class)}).
+     * Finds the registry classes referenced by a Java expression (a field type or an annotation, such as
+     * {@code UserRole} or {@code @References(Branch.class)}).
      * String literals and already qualified names ({@code a.b.Zone}) are ignored.
      *
      * @param expression the Java fragment to inspect
@@ -163,7 +165,8 @@ public class GeneratorMappings {
     }
 
     public TableConfig getTableConfig(String tableName) {
-        return tables.getOrDefault(tableName, new TableConfig(tableName));
+        TableConfig config = tables.get(tableName);
+        return config != null ? config : new TableConfig(tableName);
     }
 
     /**

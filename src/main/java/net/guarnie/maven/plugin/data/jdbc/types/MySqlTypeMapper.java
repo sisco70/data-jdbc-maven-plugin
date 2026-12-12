@@ -25,65 +25,34 @@ public class MySqlTypeMapper extends AbstractTypeMapper {
 
     @Override
     public String mapSqlType(int type, String typeName, int precision, int scale) {
-        String name = (typeName == null) ? "" : typeName.toLowerCase();
+        String name = normalizeTypeName(typeName);
 
         return switch (type) {
-            case Types.TINYINT -> {
-                if (precision == 1 || name.contains("bool")) yield "java.lang.Boolean";
-                yield "java.lang.Integer";
-            }
-            case Types.SMALLINT -> "java.lang.Integer";
-            case Types.INTEGER -> {
-                if (name.contains("unsigned")) yield "java.lang.Long";
-                yield "java.lang.Integer";
-            }
-            case Types.BIGINT -> {
-                if (name.contains("unsigned")) {
-                    yield "java.math.BigInteger";
-                }
-                yield "java.lang.Long";
-            }
-
-            case Types.DECIMAL, Types.NUMERIC -> "java.math.BigDecimal";
+            case Types.TINYINT -> (precision == 1 || name.contains("bool")) ? "java.lang.Boolean" : "java.lang.Integer";
+            case Types.INTEGER -> name.contains("unsigned") ? "java.lang.Long" : "java.lang.Integer";
+            case Types.BIGINT -> name.contains("unsigned") ? "java.math.BigInteger" : "java.lang.Long";
             case Types.FLOAT, Types.REAL -> "java.lang.Float";
-            case Types.DOUBLE -> "java.lang.Double";
-            case Types.VARCHAR, Types.CHAR, Types.LONGVARCHAR, Types.CLOB, Types.NVARCHAR, Types.NCHAR -> "java.lang.String";
-            case Types.BOOLEAN -> "java.lang.Boolean";
-            case Types.BIT -> {
-                if (precision > 1) yield "byte[]";
-                yield "java.lang.Boolean";
-            }
-
-            case Types.DATE -> "java.time.LocalDate";
-            case Types.TIME -> "java.time.LocalTime";
-            case Types.TIMESTAMP -> {
-                if (name.contains("timestamp")) yield timestampTzClassName;
-                yield "java.time.LocalDateTime";
-            }
-
-            case Types.BINARY, Types.VARBINARY, Types.LONGVARBINARY, Types.BLOB -> "byte[]";
+            case Types.BIT -> precision > 1 ? "byte[]" : "java.lang.Boolean";
+            case Types.CHAR, Types.LONGVARCHAR -> name.contains("json") ? jsonNodePackage : "java.lang.String";
+            case Types.TIMESTAMP -> name.contains("timestamp") ? timestampTzClassName : "java.time.LocalDateTime";
 
             case Types.OTHER, Types.JAVA_OBJECT -> switch (name) {
                 case "json" -> jsonNodePackage;
                 case "year" -> "java.lang.Integer";
-                case "geometry", "point", "linestring", "polygon", 
-                     "multipoint", "multilinestring", "multipolygon", 
+                case "geometry", "point", "linestring", "polygon",
+                     "multipoint", "multilinestring", "multipolygon",
                      "geometrycollection" -> "byte[]";
-                
-                default -> {
-                    if (name.contains("json")) yield jsonNodePackage;
-                    if (name.contains("enum") || name.contains("set")) yield "java.lang.String";
-                    yield "java.lang.String";
-                }
+                default -> name.contains("json") ? jsonNodePackage : "java.lang.String";
             };
 
-            default -> {
-                if (name.contains("json")) yield jsonNodePackage;
-                if (name.contains("year")) yield "java.lang.Integer";
-                if (name.contains("enum") || name.contains("set")) yield "java.lang.String";
-                log.warn("Unsupported MySQL/MariaDB type: {} (name: {}), falling back to Object", type, name);
-                yield "java.lang.Object";
-            }
+            default -> mapCommonSqlType(type, name);
         };
+    }
+
+    @Override
+    protected String mapFallbackSqlType(int type, String name) {
+        if (name.contains("year")) return "java.lang.Integer";
+        if (name.contains("enum") || name.contains("set")) return "java.lang.String";
+        return super.mapFallbackSqlType(type, name);
     }
 }

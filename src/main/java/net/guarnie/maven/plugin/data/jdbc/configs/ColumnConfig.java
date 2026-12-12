@@ -19,10 +19,12 @@ import java.util.ArrayList;
 import java.util.List;
 import static net.guarnie.maven.plugin.data.jdbc.GeneratorMappings.toCamelCase;
 
+@SuppressWarnings("unused")
 public class ColumnConfig {
     private boolean customName = false;
     private String name;
     private String type;
+    private String description;
     private List<String> annotations;
 
     public ColumnConfig() {
@@ -49,8 +51,8 @@ public class ColumnConfig {
      * @param name the custom name to assign to the column
      */
     public void setName(String name) {
-        customName = name != null && !name.isBlank();
-        this.name = name;
+        this.name = (name == null || name.isBlank()) ? null : name.trim();
+        this.customName = this.name != null;
     }
 
     /**
@@ -61,7 +63,9 @@ public class ColumnConfig {
      * @param columnConfig the {@code ColumnConfig} object to be updated; if null, no changes are made
      */
     public static void update(String key, ColumnConfig columnConfig) {
-        if (columnConfig != null && columnConfig.name == null) columnConfig.name = toCamelCase(key);
+        if (columnConfig != null && (columnConfig.name == null || columnConfig.name.isBlank())) {
+            columnConfig.name = toCamelCase(key);
+        }
     }
 
     /**
@@ -79,7 +83,7 @@ public class ColumnConfig {
      * @param annotations the list of annotation strings to associate with this column configuration
      */
     public void setAnnotations(List<String> annotations) {
-        this.annotations = annotations;
+        this.annotations = annotations != null ? annotations : new ArrayList<>();
     }
 
     /**
@@ -101,9 +105,26 @@ public class ColumnConfig {
 
     /**
      * Sets the type associated with the column configuration.
+     * A blank value is treated as "not set", so the type is resolved from the database metadata.
      * @param type the type of the column configuration as a string.
      */
     public void setType(String type) {
-        this.type = type;
+        this.type = (type == null || type.isBlank()) ? null : type.trim();
+    }
+
+    /**
+     * Retrieves the optional description used for Swagger {@code @Schema} annotations.
+     * @return the description, or {@code null} if not set
+     */
+    public String getDescription() {
+        return description;
+    }
+
+    /**
+     * Sets the optional description used for Swagger {@code @Schema} annotations.
+     * @param description the description text
+     */
+    public void setDescription(String description) {
+        this.description = description;
     }
 }

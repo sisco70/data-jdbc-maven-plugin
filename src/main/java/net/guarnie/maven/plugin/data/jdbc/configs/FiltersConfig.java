@@ -22,6 +22,7 @@ import java.util.regex.Pattern;
 /**
  * Internal class representing filter settings
  */
+@SuppressWarnings("unused")
 public class FiltersConfig {
     /**
      * Compiled patterns for including tables.
@@ -47,11 +48,7 @@ public class FiltersConfig {
      */
     public void setInclude(List<String> include) {
         if (include == null || include.isEmpty() || include.contains(".*")) this.includePatterns = List.of();
-        else {
-            List<Pattern> compiled = new ArrayList<>(include.size());
-            for (String s : include) if (s != null && !s.isBlank()) compiled.add(Pattern.compile(s));
-            this.includePatterns = List.copyOf(compiled);
-        }
+        else this.includePatterns = compilePatterns(include);
     }
 
     /**
@@ -59,12 +56,7 @@ public class FiltersConfig {
      * @param exclude List of regex patterns
      */
     public void setExclude(List<String> exclude) {
-        if (exclude == null || exclude.isEmpty()) this.excludePatterns = List.of();
-        else {
-            List<Pattern> compiled = new ArrayList<>(exclude.size());
-            for (String s : exclude) if (s != null && !s.isBlank()) compiled.add(Pattern.compile(s));
-            this.excludePatterns = List.copyOf(compiled);
-        }
+        this.excludePatterns = compilePatterns(exclude);
     }
 
     /**
@@ -73,9 +65,7 @@ public class FiltersConfig {
      * @return true if included or if there are no inclusion filters
      */
     public boolean isIncluded(String t) {
-        if (includePatterns.isEmpty()) return true;
-        for (Pattern p : includePatterns) if (p.matcher(t).matches()) return true;
-        return false;
+        return includePatterns.isEmpty() || matchesAny(includePatterns, t);
     }
 
     /**
@@ -84,8 +74,22 @@ public class FiltersConfig {
      * @return true if excluded
      */
     public boolean isExcluded(String t) {
-        if (excludePatterns.isEmpty()) return false;
-        for (Pattern p : excludePatterns) if (p.matcher(t).matches()) return true;
+        return matchesAny(excludePatterns, t);
+    }
+
+    private static List<Pattern> compilePatterns(List<String> rawPatterns) {
+        if (rawPatterns == null || rawPatterns.isEmpty()) return List.of();
+        List<Pattern> compiled = new ArrayList<>(rawPatterns.size());
+        for (String s : rawPatterns) {
+            if (s != null && !s.isBlank()) compiled.add(Pattern.compile(s));
+        }
+        return List.copyOf(compiled);
+    }
+
+    private static boolean matchesAny(List<Pattern> patterns, String value) {
+        for (Pattern p : patterns) {
+            if (p.matcher(value).matches()) return true;
+        }
         return false;
     }
 }

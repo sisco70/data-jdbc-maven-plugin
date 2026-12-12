@@ -7,6 +7,7 @@ import org.testcontainers.containers.JdbcDatabaseContainer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Common base of the integration tests: provides the database connection file and a clean output
@@ -54,6 +55,17 @@ public abstract class AbstractIntegrationTest {
      * @throws Exception if the generation fails
      */
     protected void executeMojo(String mappingsYaml) throws Exception {
+        executeMojo(mappingsYaml, mojo -> {});
+    }
+
+    /**
+     * Runs the generator on the test database, using the given mappings.yml content and custom Mojo configuration.
+     *
+     * @param mappingsYaml content of the mappings file
+     * @param customizer callback to customize Mojo parameters before execution
+     * @throws Exception if the generation fails
+     */
+    protected void executeMojo(String mappingsYaml, Consumer<GeneratorMojo> customizer) throws Exception {
         Path mappingFile = tempDir.resolve(MAPPINGS_FILE);
         Files.writeString(mappingFile, mappingsYaml);
 
@@ -62,6 +74,7 @@ public abstract class AbstractIntegrationTest {
         mojo.setPackageName(GENERATED_PACKAGE_NAME);
         mojo.setOutputPath(outputDir);
         mojo.setMappingsPath(mappingFile);
+        customizer.accept(mojo);
 
         mojo.execute();
     }

@@ -15,7 +15,9 @@
  */
 package net.guarnie.maven.plugin.data.jdbc.configs;
 
+import javax.lang.model.SourceVersion;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -26,6 +28,7 @@ import static net.guarnie.maven.plugin.data.jdbc.GeneratorMappings.toPascalCase;
  * and column-specific customizations. This class provides methods to
  * set and retrieve the table name and column mappings.
  */
+@SuppressWarnings("unused")
 public class TableConfig {
     private boolean customName = false;
     private String name;
@@ -44,10 +47,17 @@ public class TableConfig {
      */
     private Map<String, ColumnConfig> columns;
 
+    /**
+     * Additional Java fields appended to the generated record beyond the reverse-engineered database columns,
+     * keyed by Java field name and preserving declaration order.
+     */
+    private Map<String, ColumnConfig> extraFields;
+
 
     public TableConfig() {
         this.imports = new TreeSet<>();
-        this.columns =  new HashMap<>();
+        this.columns = new HashMap<>();
+        this.extraFields = new LinkedHashMap<>();
     }
 
     public TableConfig(String name) {
@@ -69,8 +79,8 @@ public class TableConfig {
      * @param name the name of the table to associate with this configuration
      */
     public void setName(String name) {
-        customName = name != null && !name.isBlank();
-        this.name = name;
+        this.name = (name == null || name.isBlank()) ? null : name.trim();
+        this.customName = this.name != null;
     }
 
     /**
@@ -81,7 +91,9 @@ public class TableConfig {
      * @param tableConfig the {@code TableConfig} object to be updated; if null, no changes are made
      */
     public static void update(String key, TableConfig tableConfig) {
-        if (tableConfig != null && tableConfig.name == null) tableConfig.name = toPascalCase(key);
+        if (tableConfig != null && (tableConfig.name == null || tableConfig.name.isBlank())) {
+            tableConfig.name = toPascalCase(key);
+        }
     }
 
     /**
@@ -98,8 +110,8 @@ public class TableConfig {
      * @param c a map where keys are column names and values are {@code ColumnConfig} objects
      */
     public void setColumns(Map<String, ColumnConfig> c) {
-        this.columns = c;
-        if (c != null) c.forEach(ColumnConfig::update);
+        this.columns = c != null ? c : new HashMap<>();
+        this.columns.forEach(ColumnConfig::update);
     }
 
     /**
@@ -112,7 +124,39 @@ public class TableConfig {
      *         or a new {@code ColumnConfig} initialized with the column name if none exists
      */
     public ColumnConfig getColumnConfig(String columnName) {
-        return columns.getOrDefault(columnName, new ColumnConfig(columnName));
+        ColumnConfig config = columns.get(columnName);
+        return config != null ? config : new ColumnConfig(columnName);
+    }
+
+    /**
+     * Retrieves the extra fields configured for this table, in declaration order.
+     *
+     * @return map of Java field name to {@link ColumnConfig}
+     */
+    public Map<String, ColumnConfig> getExtraFields() {
+        return extraFields;
+    }
+
+    /**
+     * Sets the extra fields to append to the generated record for this table.
+     * Entries are validated while mappings.yml is loaded, so a wrong configuration fails fast
+     * (the YAML parser reports the position of the offending entry).
+     *
+     * @param extraFields map of Java field name to {@link ColumnConfig}; {@code null} is normalized to an empty map
+     * @throws IllegalArgumentException if a name is not a valid Java identifier or an entry has no {@code type}
+     */
+    public void setExtraFields(Map<String, ColumnConfig> extraFields) {
+        Map<String, ColumnConfig> validated = new LinkedHashMap<>();
+        if (extraFields != null) {
+            extraFields.forEach((fieldName, conf) -> {
+                if (fieldName == null || !SourceVersion.isIdentifier(fieldName) || SourceVersion.isKeyword(fieldName))
+                    throw new IllegalArgumentException("Invalid extraField name '%s'".formatted(fieldName));
+                if (conf == null || conf.getType() == null)
+                    throw new IllegalArgumentException("Missing required 'type' for extraField '%s'".formatted(fieldName));
+                validated.put(fieldName, conf);
+            });
+        }
+        this.extraFields = validated;
     }
 
     /**
@@ -138,7 +182,7 @@ public class TableConfig {
      * @param imports the set of import statements to be associated with this configuration
      */
     public void setImports(Set<String> imports) {
-        this.imports = imports;
+        this.imports = imports != null ? imports : new TreeSet<>();
     }
 
     /**
@@ -154,6 +198,6 @@ public class TableConfig {
      * @param subPackage the sub-package name to associate with this configuration
      */
     public void setSubPackage(String subPackage) {
-        this.subPackage = subPackage;
+        this.subPackage = (subPackage == null || subPackage.isBlank()) ? null : subPackage.trim();
     }
 }

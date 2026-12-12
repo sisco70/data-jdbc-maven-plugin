@@ -69,11 +69,11 @@ class GeneratorMojoIT extends AbstractPostgresIntegrationTest {
 
         log.info("\n\n-------------------- RECORD GENERATED: {} -----------------------\n{}", TABLE_NAME_4, Files.readString(generatedFile));
 
-        generatedFile = outputDir.resolve(GENERATED_DIR + "/tableToBeIgnored.java");
-        assertFalse(Files.exists(generatedFile), "The record for 'tableToBeIgnored.java' must not be generated!");
+        generatedFile = outputDir.resolve(GENERATED_DIR + "/TableToBeIgnored.java");
+        assertFalse(Files.exists(generatedFile), "The record for 'TableToBeIgnored.java' must not be generated!");
 
-        generatedFile = outputDir.resolve(GENERATED_DIR + "/flywaySchemaHistory.java");
-        assertFalse(Files.exists(generatedFile), "The record for 'flywaySchemaHistory.java' must not be generated!");
+        generatedFile = outputDir.resolve(GENERATED_DIR + "/FlywaySchemaHistory.java");
+        assertFalse(Files.exists(generatedFile), "The record for 'FlywaySchemaHistory.java' must not be generated!");
 
         boolean isCompiled = CompileHelper.compile(outputDir);
         assertTrue(isCompiled, "The generated Java files must compile without errors!");
@@ -105,32 +105,38 @@ class GeneratorMojoIT extends AbstractPostgresIntegrationTest {
                     assertEquals(offsetDateTime.toInstant(), QueryHelper.get(record, "dateEnd"));
                 }
         );
+    }
 
-        /*executeRecordQueryTest(TABLE_NAME_3,
-                "SELECT * FROM table_three WHERE code = ?",
-                List.of(404),
-                (results, recordClass) -> {
-                    assertFalse(results.isEmpty(), "The query must return at least one record");
+    @Test
+    void testIncludeViewsFlag() throws Exception {
+        String mappings = """
+                filters:
+                  include: ["table_one_view"]
+                """;
 
-                    Object record = results.get(0);
+        // Default (includeViews = false): views must be skipped
+        executeMojo(mappings);
+        Path viewFile = outputDir.resolve(GENERATED_DIR + "/TableOneView.java");
+        assertFalse(Files.exists(viewFile), "Views must be skipped when includeViews is false");
 
-                    assertEquals("SYSTEM_USER", QueryHelper.get(record, "json_txt"));
-                    assertTrue((boolean) QueryHelper.get(record, "flag"));
-                }
-        );
+        // Opt-in (includeViews = true): view is generated, compiles, and can be queried
+        executeMojo(mappings, mojo -> mojo.setIncludeViews(true));
+        assertTrue(Files.exists(viewFile), "View record must be generated when includeViews is true");
 
-        executeRecordQueryTest(TABLE_NAME_4,
-                "SELECT * FROM table_four WHERE id = ?",
+        String viewSource = Files.readString(viewFile);
+        assertTrue(viewSource.contains("@Schema(description = \"Active entries from table_one.\")"));
+        assertFalse(viewSource.contains("@Id"), "Views without primary key must not emit @Id");
+        assertTrue(CompileHelper.compile(outputDir), "Generated view record must compile without errors!");
+
+        executeRecordQueryTest("TableOneView",
+                "SELECT * FROM table_one_view WHERE id = ?",
                 List.of(1),
                 (results, recordClass) -> {
-                    assertFalse(results.isEmpty(), "The query must return at least one record");
-
-                    Object record = results.get(0);
-
-                    assertEquals("SYSTEM_USER", QueryHelper.get(record, "type"));
-                    assertTrue((boolean) QueryHelper.get(record, "flag"));
+                    assertEquals(1, results.size());
+                    assertEquals("SYSTEM_USER", QueryHelper.get(results.get(0), "type"));
+                    assertEquals(Boolean.TRUE, QueryHelper.get(results.get(0), "flag"));
                 }
-        );*/
+        );
     }
 
 }

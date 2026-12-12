@@ -25,32 +25,18 @@ public class OracleTypeMapper extends AbstractTypeMapper {
 
     @Override
     public String mapSqlType(int type, String typeName, int precision, int scale) {
-        String name = (typeName == null) ? "" : typeName.toLowerCase();
+        String name = normalizeTypeName(typeName);
 
         return switch (type) {
-            case Types.INTEGER, Types.SMALLINT, Types.TINYINT -> "java.lang.Integer";
-            case Types.BIGINT -> "java.lang.Long";
             case Types.DECIMAL, Types.NUMERIC ->
-                    (scale > 0 || scale == -127 || precision <= 0 || precision > 18)? "java.math.BigDecimal" : (precision < 10 ? "java.lang.Integer" : "java.lang.Long");
-
-            case Types.FLOAT, Types.REAL, Types.DOUBLE -> "java.lang.Double";
-            case Types.VARCHAR, Types.CHAR, Types.LONGVARCHAR, Types.CLOB, Types.NVARCHAR, Types.NCHAR, Types.NCLOB -> "java.lang.String";
-            case Types.BOOLEAN, Types.BIT -> "java.lang.Boolean";
-
-            case Types.TIMESTAMP_WITH_TIMEZONE -> timestampTzClassName;
-            case Types.TIMESTAMP -> name.contains("timezone") ? timestampTzClassName : "java.time.LocalDateTime";
-            case Types.DATE -> "java.time.LocalDate"; 
-            case Types.TIME -> "java.time.LocalTime";
-            
-            case Types.BINARY, Types.VARBINARY, Types.LONGVARBINARY, Types.BLOB -> "byte[]";
+                    (scale > 0 || scale == -127 || precision <= 0 || precision > 18)
+                            ? "java.math.BigDecimal" : (precision < 10 ? "java.lang.Integer" : "java.lang.Long");
+            case -101, -102, Types.TIMESTAMP_WITH_TIMEZONE -> timestampTzClassName;
+            case Types.TIMESTAMP -> (name.contains("time zone") || name.contains("timezone")) ? timestampTzClassName : "java.time.LocalDateTime";
             case Types.ROWID -> "java.lang.String";
             case Types.ARRAY -> "java.util.List<Object>";
             case Types.OTHER, Types.STRUCT -> name.contains("json") ? jsonNodePackage : "java.lang.String";
-
-            default -> {
-                log.warn("Unsupported Oracle type: {} (name: {}), falling back to Object", type, name);
-                yield "java.lang.Object";
-            }
+            default -> mapCommonSqlType(type, name);
         };
     }
 }

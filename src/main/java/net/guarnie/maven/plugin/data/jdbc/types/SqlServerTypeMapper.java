@@ -25,28 +25,13 @@ public class SqlServerTypeMapper extends AbstractTypeMapper {
 
     @Override
     public String mapSqlType(int type, String typeName, int precision, int scale) {
-        String name = (typeName == null) ? "" : typeName.toLowerCase();
+        String name = normalizeTypeName(typeName);
 
         return switch (type) {
-            case Types.INTEGER, Types.SMALLINT, Types.TINYINT -> "java.lang.Integer";
-            case Types.BIGINT -> "java.lang.Long";
-            case Types.DECIMAL, Types.NUMERIC -> "java.math.BigDecimal";
-            case Types.FLOAT, Types.REAL, Types.DOUBLE -> "java.lang.Double";
             case Types.VARCHAR, Types.CHAR, Types.LONGVARCHAR, Types.CLOB, Types.NVARCHAR, Types.NCHAR ->
                     name.equals("uniqueidentifier") ? "java.util.UUID" : "java.lang.String";
-            case Types.BOOLEAN, Types.BIT -> "java.lang.Boolean";
-
-            case -155, Types.TIMESTAMP_WITH_TIMEZONE -> timestampTzClassName; 
-            case Types.TIMESTAMP -> "java.time.LocalDateTime"; 
-            case Types.DATE -> "java.time.LocalDate";
-            case Types.TIME -> "java.time.LocalTime";
-            case Types.BINARY, Types.VARBINARY, Types.LONGVARBINARY, Types.BLOB -> "byte[]";
-
-            default -> {
-                if (name.contains("json")) yield jsonNodePackage;
-                log.warn("Unsupported SQL Server type: {} (name: {}), falling back to Object", type, name);
-                yield "java.lang.Object";
-            }
+            case -155, Types.TIMESTAMP_WITH_TIMEZONE -> timestampTzClassName;
+            default -> mapCommonSqlType(type, name);
         };
     }
 }

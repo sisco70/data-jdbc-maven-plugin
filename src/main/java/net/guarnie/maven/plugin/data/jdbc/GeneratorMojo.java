@@ -46,6 +46,7 @@ import java.sql.*;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static java.util.Map.entry;
@@ -67,6 +68,7 @@ public class GeneratorMojo extends AbstractMojo {
     private static final String JSON_NODE_JACKSON_PACKAGE = "com.fasterxml.jackson.databind.JsonNode";
 
     private static final Pattern WHITESPACE_PATTERN = Pattern.compile("\\s+");
+    private static final Pattern QUALIFIED_TYPE_PATTERN = Pattern.compile("(?:[A-Za-z_$][\\w$]*\\.)+[A-Za-z_$][\\w$]*");
 
     private static final String CORE_PACKAGE_PREFIX = "java.lang.";
     private static final String HBS_EXTENSION = ".hbs";
@@ -129,6 +131,13 @@ public class GeneratorMojo extends AbstractMojo {
     private boolean forceTableAnnotation;
 
     /**
+     * Indicates whether database views should be reverse-engineered in addition to tables.
+     * Default value: {@code false}
+     */
+    @Parameter(defaultValue = "false")
+    private boolean includeViews = false;
+
+    /**
      * Path to a directory containing custom Handlebars templates.
      */
     @Parameter
@@ -143,11 +152,6 @@ public class GeneratorMojo extends AbstractMojo {
      * The Handlebars template used for record generation.
      */
     private Template template;
-
-    /**
-     * The fully qualified name of the Java class to use for timestamp with timezone fields.
-     */
-    private String timestampTzClassName;
 
 
     /**
@@ -172,19 +176,46 @@ public class GeneratorMojo extends AbstractMojo {
                 useJackson3? JSON_NODE_JACKSON3_PACKAGE : JSON_NODE_JACKSON_PACKAGE
         );
 
+        String generationDate = LocalDateTime.now().format(DATE_TIME_ISO_FORMAT);
+        String[] tableTypes = includeViews ? new String[]{"TABLE", "VIEW"} : new String[]{"TABLE"};
+
         try (Connection conn = DriverManager.getConnection(result.dbUrl(), result.properties())) {
             AbstractTypeMapper mapper = result.mapper();
             DatabaseMetaData meta = conn.getMetaData();
-            try (ResultSet rsTables = meta.getTables(mapper.getCatalog(), mapper.getSchemaPattern(), "%", new String[]{"TABLE"})) {
+            try (ResultSet rsTables = meta.getTables(mapper.getCatalog(), mapper.getSchemaPattern(), "%", tableTypes)) {
                 while (rsTables.next()) {
                     String tableName = rsTables.getString("TABLE_NAME");
                     String tableComment = cleanDBRemark(rsTables.getString("REMARKS"));
-                    if (mappings.shouldProcessTable(tableName)) generateRecordFile(meta, tableName, tableComment, mapper);
+                    if (mappings.shouldProcessTable(tableName)) {
+                        generateRecordFile(meta, tableName, tableComment, mapper, generationDate);
+                    }
                 }
             }
         } catch (Exception e) {
             log.error("Critical error during record generation", e);
             throw new MojoExecutionException("Generation failed", e);
+        }
+    }
+
+    /**
+     * Template model of a single record component (a database column or an {@code extraFields} entry).
+     * Handlebars resolves the record accessors by name, exactly like the keys of a map.
+     *
+     * @param javaName         Java component name
+     * @param dbName           database column name (empty for extra fields)
+     * @param dbColComment     description already escaped for a Java string literal (may be empty)
+     * @param notNull          whether the column is declared NOT NULL
+     * @param annotations      custom annotations, emitted verbatim
+     * @param stringSize       max size for {@code @Size}, or 0 when not applicable
+     * @param type             simple (or generic) Java type
+     * @param hasCustomMapping whether {@code @Column} must be emitted
+     */
+    public record FieldModel(String javaName, String dbName, String dbColComment, boolean notNull,
+                             List<String> annotations, int stringSize, String type, boolean hasCustomMapping) {
+
+        static FieldModel extra(String javaName, ColumnConfig conf) {
+            return new FieldModel(javaName, "", toSchemaDescription(conf.getDescription()), false,
+                    conf.getAnnotations(), 0, conf.getType(), false);
         }
     }
 
@@ -197,10 +228,12 @@ public class GeneratorMojo extends AbstractMojo {
      * @param tableName The name of the database table for which the record file is generated.
      * @param tableComment The description or comment associated with the database table.
      * @param mapper The type mapper used to map database types to Java types.
+     * @param generationDate The generation timestamp shared by all records of this execution.
      * @throws Exception If an error occurs while generating the record file, querying the database,
      *                   or writing the output file.
      */
-    private void generateRecordFile(DatabaseMetaData meta, String tableName, String tableComment, AbstractTypeMapper mapper) throws Exception {
+    private void generateRecordFile(DatabaseMetaData meta, String tableName, String tableComment,
+                                    AbstractTypeMapper mapper, String generationDate) throws Exception {
         TableConfig tableConf = mappings.getTableConfig(tableName);
         String javaClassName = tableConf.getName();
         String catalog = mapper.getCatalog();
@@ -208,90 +241,82 @@ public class GeneratorMojo extends AbstractMojo {
 
         log.info("Generating: {} -> {}", tableName, javaClassName);
 
-        List<Map<String, Object>> cols = new ArrayList<>();
-        List<Map<String, Object>> pkCols = new ArrayList<>();
-        Set<String> imports = new TreeSet<>();
+        List<FieldModel> pkCols = new ArrayList<>();
+        List<FieldModel> cols = new ArrayList<>();
         Set<String> pkNames = new HashSet<>();
-        boolean hasCustomFieldMappings = false;
-        boolean validationsAvailable = false;
-        boolean remarksAvailable = !tableComment.isEmpty();
+        Set<String> imports = new TreeSet<>();
 
-        // For each custom import string defined in the table's configuration, it adds that import to the imports collection
-        for (String imp : tableConf.getImports()) addToImports(imp, imports);
+        // Table-level imports first, so they take precedence over importRegistry entries
+        tableConf.getImports().forEach(imp -> addToImports(imp, imports));
 
-        // It builds a collection of lowercase primary key column names for a given table, using JDBC's standard metadata API.
+        // Collect primary key column names (normalized for case-insensitive lookup)
         try (ResultSet rs = meta.getPrimaryKeys(catalog, schema, tableName)) {
-            while (rs.next()) {
-                pkNames.add(rs.getString("COLUMN_NAME").toLowerCase());
-            }
+            while (rs.next()) pkNames.add(rs.getString("COLUMN_NAME").toLowerCase(Locale.ROOT));
         }
 
+        // Reverse-engineer columns from JDBC metadata and apply per-column mappings
         try (ResultSet rs = meta.getColumns(catalog, schema, tableName, null)) {
             while (rs.next()) {
                 String dbColName = rs.getString("COLUMN_NAME");
-                String dbColComment = cleanDBRemark(rs.getString("REMARKS"));
                 int dataType = rs.getInt("DATA_TYPE");
                 String typeName = rs.getString("TYPE_NAME");
                 int precision = rs.getInt("COLUMN_SIZE");
                 int scale = rs.getInt("DECIMAL_DIGITS");
                 boolean notNull = DatabaseMetaData.columnNoNulls == rs.getInt("NULLABLE");
+                String remarks = rs.getString("REMARKS");
 
-                // Column-specific configurations retrieved from mappings
                 ColumnConfig colConf = tableConf.getColumnConfig(dbColName);
-                String type = colConf.getType();
+                String type = colConf.getType() != null ? colConf.getType()
+                        : resolveMappedType(mapper.mapSqlType(dataType, typeName, precision, scale), imports);
+                addRegistryImports(colConf, imports);
 
-                // If no explicit Java type is set, the internal engine determines the fully qualified package name
-                // of the Java object that best matches the SQL type (based on the underlying DB).
-                if (type == null) {
-                    String packageName = mapper.mapSqlType(dataType, typeName, precision, scale);
-                    int dotPos = addToImports(packageName, imports);
-                    type = packageName.substring(dotPos + 1);
-                }
+                String description = colConf.getDescription() != null ? colConf.getDescription() : remarks;
+                int stringSize = ("String".equals(type) && precision < MAX_VALIDATED_SIZE) ? precision : 0;
 
-                // Classes declared in the global importRegistry are imported only when this column actually uses them
-                if (colConf.getType() != null) addRegistryImports(colConf.getType(), imports);
-                for (String annotation : colConf.getAnnotations()) addRegistryImports(annotation, imports);
-
-                int stringSize = ("String".equals(type) && precision < MAX_VALIDATED_SIZE)? precision : 0;
-
-                if (!dbColComment.isEmpty()) remarksAvailable = true;
-                if (notNull || stringSize > 0) validationsAvailable = true;
-
-                Map<String, Object> col = Map.of(
-                    "javaName", colConf.getName(),
-                    "dbName", dbColName,
-                    "dbColComment", dbColComment,
-                    "notNull", notNull,
-                    "annotations", colConf.getAnnotations(),
-                    "stringSize", stringSize,
-                    "type", type,
-                    "hasCustomMapping", colConf.isCustomName()
-                );
-
-                if (!hasCustomFieldMappings && colConf.isCustomName()) hasCustomFieldMappings = true;
-                if (pkNames.contains(dbColName.toLowerCase())) pkCols.add(col);
-                else cols.add(col);
+                FieldModel field = new FieldModel(colConf.getName(), dbColName, toSchemaDescription(description),
+                        notNull, colConf.getAnnotations(), stringSize, type, colConf.isCustomName());
+                (pkNames.contains(dbColName.toLowerCase(Locale.ROOT)) ? pkCols : cols).add(field);
             }
         }
 
-        String subPackage = tableConf.getSubPackage();
-        String fullPackageName = (subPackage == null || subPackage.isBlank())? packageName : packageName + "." + subPackage;
+        // Append configured extraFields and verify all record component names are unique
+        tableConf.getExtraFields().forEach((fieldName, conf) -> {
+            addRegistryImports(conf, imports);
+            cols.add(FieldModel.extra(fieldName, conf));
+        });
+        checkUniqueComponentNames(tableName, pkCols, cols);
 
-        // Validates that the package name is syntactically correct
-        if (!SourceVersion.isName(fullPackageName) || !fullPackageName.equals(fullPackageName.toLowerCase())) {
-           log.error("Invalid package name: {}", fullPackageName);
-           throw new MojoExecutionException("Invalid package name: " + fullPackageName);
+        // Resolve and validate the target Java package
+        String subPackage = tableConf.getSubPackage();
+        String fullPackageName = (subPackage == null || subPackage.isBlank()) ? packageName : packageName + "." + subPackage;
+
+        if (!SourceVersion.isName(fullPackageName) || !fullPackageName.equals(fullPackageName.toLowerCase(Locale.ROOT))) {
+            log.error("Invalid package name: {}", fullPackageName);
+            throw new MojoExecutionException("Invalid package name: " + fullPackageName);
         }
 
-        // Prepare context for Handlebars template
+        // Derive template flags in a single pass to emit only needed imports and annotations
+        boolean remarksAvailable = !tableComment.isEmpty();
+        boolean validationsAvailable = false;
+        boolean hasCustomFieldMappings = false;
+        for (List<FieldModel> group : List.of(pkCols, cols)) {
+            for (FieldModel f : group) {
+                if (!f.dbColComment().isEmpty()) remarksAvailable = true;
+                if (f.notNull() || f.stringSize() > 0) validationsAvailable = true;
+                if (f.hasCustomMapping()) hasCustomFieldMappings = true;
+            }
+        }
+
+        // Render Handlebars template and write the generated Java record
         Map<String, Object> context = Map.ofEntries(
-                entry("generationDate", LocalDateTime.now().format(DATE_TIME_ISO_FORMAT)),
+                entry("generationDate", generationDate),
                 entry("packageName", fullPackageName),
                 entry("className", javaClassName),
                 entry("dbTableName", tableName),
                 entry("dbTableComment", tableComment),
+                entry("dbTableSchemaComment", escapeJavaString(tableComment)),
                 entry("hasCustomTableMapping", forceTableAnnotation || tableConf.isCustomName()),
-                entry("hasCustomFieldMappings",  hasCustomFieldMappings),
+                entry("hasCustomFieldMappings", hasCustomFieldMappings),
                 entry("remarksAvailable", useSwagger && remarksAvailable),
                 entry("validationAvailable", useJakartaValidation && validationsAvailable),
                 entry("pkColumns", pkCols),
@@ -306,24 +331,37 @@ public class GeneratorMojo extends AbstractMojo {
     }
 
     /**
-     * Adds to the imports the classes of the global {@code importRegistry} referenced by a type or an annotation.
-     * An import already present in the set (e.g. declared at table level) with the same simple name always wins:
-     * the registry entry is skipped and a warning is logged when the two classes differ.
-     *
-     * @param expression The column type or annotation to inspect.
-     * @param imports The set of imports of the record being generated.
+     * Ensures that the components of the generated record have unique names: the primary key
+     * (a single column, or {@code id} for a composite key), the columns and the extra fields.
+     */
+    private static void checkUniqueComponentNames(String tableName, List<FieldModel> pkCols, List<FieldModel> cols)
+            throws MojoExecutionException {
+        Set<String> names = new HashSet<>();
+        if (pkCols.size() > 1) names.add("id");
+        else pkCols.forEach(pk -> names.add(pk.javaName()));
+
+        for (FieldModel field : cols) {
+            if (!names.add(field.javaName()))
+                throw new MojoExecutionException("Duplicate field name '%s' in table '%s'".formatted(field.javaName(), tableName));
+        }
+    }
+
+    /**
+     * Adds the {@code importRegistry} classes referenced by the custom type and by the annotations of a field.
+     */
+    private void addRegistryImports(ColumnConfig conf, Set<String> imports) {
+        addRegistryImports(conf.getType(), imports);
+        conf.getAnnotations().forEach(annotation -> addRegistryImports(annotation, imports));
+    }
+
+    /**
+     * Adds {@code importRegistry} classes referenced by a field type or annotation.
+     * Any import already present with the same simple name wins; a warning is logged when they differ.
      */
     private void addRegistryImports(String expression, Set<String> imports) {
         for (String fqcn : mappings.findRegistryImports(expression)) {
-            String simpleName = fqcn.substring(fqcn.lastIndexOf('.') + 1);
-            String existing = null;
-            for (String imp : imports) {
-                if (imp.endsWith("." + simpleName)) {
-                    existing = imp;
-                    break;
-                }
-            }
-
+            String suffix = "." + fqcn.substring(fqcn.lastIndexOf('.') + 1);
+            String existing = imports.stream().filter(imp -> imp.endsWith(suffix)).findFirst().orElse(null);
             if (existing == null) imports.add(fqcn);
             else if (!existing.equals(fqcn))
                 log.warn("importRegistry entry {} skipped: {} is already imported with the same simple name", fqcn, existing);
@@ -331,19 +369,30 @@ public class GeneratorMojo extends AbstractMojo {
     }
 
     /**
-     * Adds the specified package name to the set of imports if it does not start with a predefined core package prefix.
-     *
-     * @param packageName The fully qualified name of the package to be considered for addition to the imports set.
-     * @param imports A set that holds the collection of package names to be imported.
-     * @return The position of the last dot character in the package name, or -1 if the package name does not contain a dot.
+     * Extracts all qualified class names from a mapped SQL type (including generic arguments such as
+     * {@code java.util.List<java.util.UUID>}), adds them to imports, and returns the simplified Java type.
      */
-    private int addToImports(String packageName, Set<String> imports) {
-        int dotPos = packageName.lastIndexOf(".");
-        if (dotPos > -1 && !packageName.startsWith(CORE_PACKAGE_PREFIX)) {
-            int idx = packageName.indexOf('<');
-            imports.add(packageName.substring(0, idx < 0? packageName.length() : idx));
+    private static String resolveMappedType(String mappedType, Set<String> imports) {
+        Matcher matcher = QUALIFIED_TYPE_PATTERN.matcher(mappedType);
+        StringBuilder simplified = new StringBuilder(mappedType.length());
+        while (matcher.find()) {
+            String fqcn = matcher.group();
+            addToImports(fqcn, imports);
+            matcher.appendReplacement(simplified, Matcher.quoteReplacement(fqcn.substring(fqcn.lastIndexOf('.') + 1)));
         }
-        return dotPos;
+        matcher.appendTail(simplified);
+        return simplified.toString();
+    }
+
+    /**
+     * Adds a fully qualified class name to the imports, unless it is not qualified or belongs to {@code java.lang}
+     * (sub-packages such as {@code java.lang.reflect} are still imported).
+     */
+    private static void addToImports(String fqcn, Set<String> imports) {
+        if (fqcn == null || fqcn.isBlank()) return;
+        String name = fqcn.trim();
+        boolean javaLang = name.startsWith(CORE_PACKAGE_PREFIX) && name.indexOf('.', CORE_PACKAGE_PREFIX.length()) < 0;
+        if (name.indexOf('.') > 0 && !javaLang) imports.add(name);
     }
 
     /**
@@ -362,7 +411,8 @@ public class GeneratorMojo extends AbstractMojo {
             log.info("Using mappings file: {}", path);
             try (InputStream is = Files.newInputStream(path)) {
                 Yaml yaml = new Yaml(new Constructor(GeneratorMappings.class, new LoaderOptions()));
-                return yaml.load(is);
+                GeneratorMappings loaded = yaml.load(is);
+                return loaded != null ? loaded : new GeneratorMappings();
             } catch (Exception e) {
                 throw new MojoExecutionException("Failed while parsing mappings file: ", e);
             }
@@ -428,6 +478,18 @@ public class GeneratorMojo extends AbstractMojo {
         return WHITESPACE_PATTERN.matcher(input).replaceAll(" ").trim();
     }
 
+    /**
+     * Normalizes a description and escapes it for a Java string literal ({@code @Schema(description = "...")}).
+     */
+    private static String toSchemaDescription(String input) {
+        return escapeJavaString(cleanDBRemark(input));
+    }
+
+    private static String escapeJavaString(String input) {
+        if (input == null || input.isEmpty()) return "";
+        return input.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+
     // Setters
 
     public void setEnvPath(Path envPath) {
@@ -460,6 +522,14 @@ public class GeneratorMojo extends AbstractMojo {
 
     public void setUseJackson3(boolean useJackson3) {
         this.useJackson3 = useJackson3;
+    }
+
+    public void setForceTableAnnotation(boolean forceTableAnnotation) {
+        this.forceTableAnnotation = forceTableAnnotation;
+    }
+
+    public void setIncludeViews(boolean includeViews) {
+        this.includeViews = includeViews;
     }
 
     public void setTemplatesPath(Path templatesPath) {

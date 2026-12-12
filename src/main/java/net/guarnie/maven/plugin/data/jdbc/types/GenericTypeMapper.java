@@ -15,8 +15,6 @@
  */
 package net.guarnie.maven.plugin.data.jdbc.types;
 
-import java.sql.Types;
-
 public class GenericTypeMapper extends AbstractTypeMapper {
 
     public GenericTypeMapper(String timestampTzClassName, String jsonNodePackage, String catalog, String schemaPattern) {
@@ -25,25 +23,6 @@ public class GenericTypeMapper extends AbstractTypeMapper {
 
     @Override
     public String mapSqlType(int type, String typeName, int precision, int scale) {
-        String name = (typeName == null) ? "" : typeName.toLowerCase();
-
-        return switch (type) {
-            case Types.INTEGER, Types.SMALLINT, Types.TINYINT -> "java.lang.Integer";
-            case Types.BIGINT -> "java.lang.Long";
-            case Types.DECIMAL, Types.NUMERIC -> "java.math.BigDecimal";
-            case Types.FLOAT, Types.REAL, Types.DOUBLE -> "java.lang.Double";
-            case Types.VARCHAR, Types.CHAR, Types.LONGVARCHAR, Types.CLOB -> "java.lang.String";
-            case Types.BOOLEAN, Types.BIT -> "java.lang.Boolean";
-            case Types.TIMESTAMP -> "java.time.LocalDateTime";
-            case Types.DATE -> "java.time.LocalDate";
-            case Types.TIME -> "java.time.LocalTime";
-            case Types.BINARY, Types.VARBINARY, Types.BLOB -> "byte[]";
-
-            default -> {
-                if (name.contains("json")) yield jsonNodePackage;
-                log.warn("Generic fallback for type: {} (name: {})", type, name);
-                yield "java.lang.Object";
-            }
-        };
+        return mapCommonSqlType(type, normalizeTypeName(typeName));
     }
 }

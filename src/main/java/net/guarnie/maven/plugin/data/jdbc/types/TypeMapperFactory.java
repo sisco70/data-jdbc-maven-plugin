@@ -15,6 +15,7 @@
  */
 package net.guarnie.maven.plugin.data.jdbc.types;
 
+import java.util.Locale;
 import java.util.Properties;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -34,14 +35,16 @@ public class TypeMapperFactory {
 
     public static FactoryResult create(Properties dbEnv, String timestampTzClassName, String jsonNodePackage) {
         Properties connProps = new Properties();
-        connProps.setProperty("user", dbEnv.getProperty(JDBC_USER));
-        connProps.setProperty("password", dbEnv.getProperty(JDBC_PASS));
+        String user = dbEnv.getProperty(JDBC_USER);
+        String pass = dbEnv.getProperty(JDBC_PASS);
+        if (user != null) connProps.setProperty("user", user);
+        if (pass != null) connProps.setProperty("password", pass);
         String schemaPattern = dbEnv.getProperty(JDBC_SCHEMA);
         String dbUrl = dbEnv.getProperty(JDBC_URL);
         if (dbUrl == null || dbUrl.isBlank()) throw new IllegalArgumentException("The JDBC URL (dbUrl) is a required parameter");
 
         Matcher matcher = PROTOCOL_PATTERN.matcher(dbUrl);
-        String protocol = matcher.find()? matcher.group(1).toLowerCase() : "generic";
+        String protocol = matcher.find() ? matcher.group(1).toLowerCase(Locale.ROOT) : "generic";
 
         String catalog = null;
         AbstractTypeMapper mapper;
@@ -49,7 +52,8 @@ public class TypeMapperFactory {
         switch (protocol) {
             case "oracle" -> {
                 connProps.setProperty("remarksReporting", "true");
-                mapper = new OracleTypeMapper(timestampTzClassName, jsonNodePackage, catalog, schemaPattern == null? null : schemaPattern.toUpperCase());
+                mapper = new OracleTypeMapper(timestampTzClassName, jsonNodePackage, catalog,
+                        schemaPattern == null ? null : schemaPattern.toUpperCase(Locale.ROOT));
             }
             case "postgresql", "postgres" -> mapper = new PostgresTypeMapper(timestampTzClassName, jsonNodePackage, catalog, schemaPattern);
             case "sqlserver" -> mapper = new SqlServerTypeMapper(timestampTzClassName, jsonNodePackage, catalog, schemaPattern);

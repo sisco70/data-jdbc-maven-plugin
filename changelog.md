@@ -1,5 +1,15 @@
 # CHANGELOG
 
+### 1.0.0
+- Added `includeViews` parameter (default `false`) to optionally generate Java records for database views in addition to tables.
+- Added support for `extraFields` per table in `mappings.yml` to append custom Java fields (`type`, optional `annotations` and `description`) to generated records beyond reverse-engineered columns, with full `importRegistry` resolution. Names and `type` are validated while `mappings.yml` is loaded; duplicate component names (columns, primary key, extra fields) make the build fail.
+- Added optional `description` override to `columns`; a blank column `type` now falls back to the type mapped from the database.
+- Fixed `table-record.hbs` when `useSwagger` is `false` or when a table has no comment while columns do (avoids emitting unimported or empty `@Schema` annotations), and properly escaped Java string literals in `@Schema` descriptions.
+- Fixed parameterized SQL type import resolution (e.g., PostgreSQL `_uuid` arrays mapped to `List<UUID>`), MySQL native `JSON` column mapping to `JsonNode` (reported as `CHAR`/`LONGVARCHAR` by MySQL Connector/J), and Oracle `TIMESTAMP WITH [LOCAL] TIME ZONE` mapping (vendor JDBC codes `-101`/`-102`).
+- Added MariaDB 11.4, MySQL 8.4, Oracle Free 23 (19c-compatible DDL), and SQL Server 2022 Express integration tests (`testcontainers-mariadb`, `testcontainers-mysql`, `testcontainers-oracle-free`, `testcontainers-mssqlserver`, `mariadb-java-client` 4.0.0, `mysql-connector-j` 9.6.0, `ojdbc17` 23.26.4.0.0, `mssql-jdbc` 13.6.3.jre11, `flyway-mysql` / `flyway-database-oracle` / `flyway-sqlserver` 13.13.0) under `-Pintegration`.
+- Hardened YAML deserialization and `.env` loading against `null` values/empty sections, deduplicated SQL type mappers with `Locale.ROOT` normalization, and cleaned up internal helpers and documentation.
+- Cleaned up pom.xml (removed unused `maven-core` dependency, relaxed `requiredMavenVersion` to 3.9.0, fixed `maven-javadoc-plugin` configuration) and updated integration test tooling (Java 17 compatible): `build-helper-maven-plugin` 3.9.0, `postgresql` 42.7.15, `spring-boot-starter-data-jdbc` 4.2.0, `swagger-annotations` 3.0.0.
+
 ### 0.3.0
 - Added the global `importRegistry` list to mappings.yml: fully qualified classes (enums, annotations...) declared once and imported only
   in the records that reference them by simple name in a column `type` or in an annotation. Table-level `imports` still work and take precedence
