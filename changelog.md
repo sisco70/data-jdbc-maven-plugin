@@ -1,5 +1,9 @@
 # CHANGELOG
 
+### 1.0.1
+- Updated runtime dependency: `handlebars` 4.6.1 (Java 17 compatible).
+- Updated build and integration test tooling: `maven-failsafe-plugin` 3.7.0, `maven-source-plugin` 3.5.0, `flyway` 13.15.0, `mysql-connector-j` 26.10.0, `spring-boot-starter-data-jdbc` 4.2.1, `jackson-databind` 3.3.1.
+
 ### 1.0.0
 - Added `includeViews` parameter (default `false`) to optionally generate Java records for database views in addition to tables.
 - Added support for `extraFields` per table in `mappings.yml` to append custom Java fields (`type`, optional `annotations` and `description`) to generated records beyond reverse-engineered columns, with full `importRegistry` resolution. Names and `type` are validated while `mappings.yml` is loaded; duplicate component names (columns, primary key, extra fields) make the build fail.

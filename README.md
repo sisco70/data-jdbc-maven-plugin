@@ -122,7 +122,7 @@ Declare the plugin and provide the JDBC driver for your target database inside i
 <plugin>
     <groupId>net.guarnie</groupId>
     <artifactId>data-jdbc-maven-plugin</artifactId>
-    <version>1.0.0</version>
+    <version>1.0.1</version>
     <executions>
         <execution>
             <goals>
