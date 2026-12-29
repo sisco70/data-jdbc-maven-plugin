@@ -4,6 +4,7 @@
 [![Java](https://img.shields.io/badge/Java-17%2B-orange?logo=openjdk&logoColor=white)](https://openjdk.org/)
 [![Maven](https://img.shields.io/badge/Maven-3.9%2B-C71A36?logo=apachemaven&logoColor=white)](https://maven.apache.org/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
+[![Support on Ko-fi](https://img.shields.io/badge/Support%20on-Ko--fi-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/sisco70)
 
 A Maven plugin that reverse-engineers database schemas (tables and views) into immutable Java `record` classes ready for **[Spring Data JDBC](https://spring.io/projects/spring-data-jdbc)**.
 
@@ -274,6 +275,14 @@ Full build with integration tests (runs against real PostgreSQL, MariaDB, MySQL,
 ```shell
 mvn -Pintegration verify
 ```
+
+---
+
+## Support
+
+If you find `data-jdbc-maven-plugin` useful and would like to support its development, you can buy me a coffee on Ko-fi:
+
+[![Buy me a coffee on Ko-fi](https://img.shields.io/badge/Buy%20me%20a%20coffee-Ko--fi-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/sisco70)
 
 ---
 
